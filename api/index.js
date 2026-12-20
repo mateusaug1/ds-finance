@@ -112,7 +112,7 @@ export default async function handler(req, res) {
       return sendJson(res, 200, {
         status: 'ok',
         service: 'DS Finance API',
-        version: '2.0.0',
+        version: '3.0.0',
         firebaseAdminConfigured: isFirebaseAdminConfigured(),
         timestamp: new Date().toISOString()
       });
@@ -289,6 +289,25 @@ export default async function handler(req, res) {
       const paymentConfig = await loadPaymentConfig(user.db);
       const session = await createProCheckoutSession(user, paymentConfig);
       return sendJson(res, 200, session);
+    }
+
+    if (path === '/api/subscriptions/activate-demo' && method === 'POST') {
+      const user = await authenticateRequest(req, res);
+      if (!user) return;
+      const paymentConfig = await loadPaymentConfig(user.db);
+      if (paymentConfig.secretKey) {
+        return sendJson(res, 400, {
+          error: 'Gateway de pagamento ativo. Utilize o checkout oficial para assinar o Pro.'
+        });
+      }
+      await updateUserSubscription(user.db, {
+        userId: user.uid,
+        plan: 'pro',
+        status: 'active',
+        provider: 'demo_sandbox',
+        externalId: `demo_${user.uid}`
+      });
+      return sendJson(res, 200, { ok: true, plan: 'pro', status: 'active' });
     }
 
     if (path === '/api/subscriptions/cancel' && method === 'POST') {

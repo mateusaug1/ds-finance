@@ -98,6 +98,8 @@ function renderCurrentPage() {
       return renderTransactionsPage(outlet, state, actions);
     case 'planning':
       return renderPlanningPage(outlet, state, actions);
+    case 'reports':
+      return renderReportsPage(outlet, state, actions);
     case 'ai':
       return renderAiPage(outlet, state, actions);
     case 'shopping':
@@ -121,12 +123,13 @@ function renderApp() {
   }
 
   const isAdmin = state.userProfile?.isAdmin || state.userProfile?.role === 'admin';
-  const isPro = state.userProfile?.plan === 'pro';
+  const isPro = state.userProfile?.plan === 'pro' || isAdmin;
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
     { id: 'transactions', label: 'Controle Financeiro', icon: 'arrow-left-right' },
     { id: 'planning', label: 'Planejamento', icon: 'target' },
+    { id: 'reports', label: 'Relatórios', icon: 'bar-chart-3', badge: isPro ? null : 'PRO' },
     { id: 'ai', label: 'DS AI', icon: 'bot' },
     { id: 'shopping', label: 'DS Shopping', icon: 'shopping-bag', badge: isPro ? null : 'PRO' },
     { id: 'plans', label: 'Planos', icon: 'sparkles' },
@@ -141,7 +144,7 @@ function renderApp() {
           <div class="brand-mark"><img src="/logo-ds.png" alt="DS Finance" /></div>
           <div class="sidebar-brand-text">
             <h2>DS Finance</h2>
-            <span>${isPro ? 'Plano Pro' : 'Plano Free'} • V2</span>
+            <span>${isPro ? 'Plano Pro' : 'Plano Free'} • V3</span>
           </div>
         </div>
 

@@ -154,6 +154,14 @@ export function renderSettingsPage(container, state, actions) {
     btn.addEventListener('click', () => actions.navigate(btn.dataset.setNav));
   });
 
+  const startPageSelect = container.querySelector('#set-default-page');
+  if (startPageSelect) {
+    startPageSelect.addEventListener('change', (e) => {
+      localStorage.setItem('ds_start_page', e.target.value);
+      showToast('Página inicial padrão atualizada!');
+    });
+  }
+
   container.querySelector('#set-logout-btn').addEventListener('click', async () => {
     if (await modalConfirmLogout()) {
       await logoutUser();

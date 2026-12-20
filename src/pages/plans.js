@@ -5,11 +5,12 @@ import {
   modalConfirmCancellation,
   modalError,
   modalSuccess,
+  openCustomModal,
   showToast
 } from '../utils/modals.js';
 
 export function renderPlansPage(container, state, actions) {
-  const isPro = state.userProfile?.plan === 'pro';
+  const isPro = state.userProfile?.plan === 'pro' || state.userProfile?.role === 'admin';
 
   container.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
@@ -23,7 +24,7 @@ export function renderPlansPage(container, state, actions) {
       </button>
     </div>
 
-    <div class="plans-grid">
+    <div class="plans-grid" style="margin-bottom:24px;">
       <div class="card plan-card">
         <span class="badge badge-neutral">Essencial</span>
         <h3 style="margin:12px 0 4px;font-size:20px;">DS Finance Free</h3>
@@ -57,7 +58,7 @@ export function renderPlansPage(container, state, actions) {
           <li><i data-lucide="check"></i><span>Relatórios avançados e exportação PDF e CSV</span></li>
           <li><i data-lucide="check"></i><span>DS AI com limite ampliado</span></li>
           <li><i data-lucide="check"></i><span>DS Shopping e Compra Inteligente (Mercado Livre)</span></li>
-          <li><i data-lucide="check"></i><span>Planejamento avançado e alertas inteligentes</span></li>
+          <li><i data-lucide="check"></i><span>Planejamento avançado, simulador e alertas inteligentes</span></li>
         </ul>
 
         ${isPro ? `
@@ -73,6 +74,34 @@ export function renderPlansPage(container, state, actions) {
         `}
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Central de Recursos Pro</h3>
+          <p class="card-subtitle">${isPro ? 'Todos os recursos pagos estão liberados na sua conta.' : 'Assine o plano Pro (R$ 9,90/mês) para desbloquear estas ferramentas.'}</p>
+        </div>
+        <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}">${isPro ? 'Pro Ativo' : 'Pago (Pro)'}</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <button type="button" class="btn btn-secondary" data-pro-nav="reports">
+          <i data-lucide="bar-chart-3"></i>
+          <span>Relatórios Avançados</span>
+        </button>
+        <button type="button" class="btn btn-secondary" data-pro-nav="shopping">
+          <i data-lucide="shopping-bag"></i>
+          <span>DS Shopping (Mercado Livre)</span>
+        </button>
+        <button type="button" class="btn btn-secondary" data-pro-nav="planning">
+          <i data-lucide="calculator"></i>
+          <span>Planejamento e Simulador</span>
+        </button>
+        <button type="button" class="btn btn-secondary" data-pro-nav="ai">
+          <i data-lucide="bot"></i>
+          <span>DS AI Ampliada</span>
+        </button>
+      </div>
+    </div>
   `;
 
   hydrateIcons(container);
@@ -81,10 +110,37 @@ export function renderPlansPage(container, state, actions) {
     try {
       const res = await apiRequest('/subscriptions/checkout', { method: 'POST' });
       if (!res.configured) {
-        return modalSuccess(
-          'Gateway aguardando configuração',
-          'O administrador ainda está finalizando a chave do gateway de pagamento no painel administrativo. A validação de assinatura é feita exclusivamente via webhook no backend.'
-        );
+        openCustomModal({
+          title: 'Assinatura DS Finance Pro (R$ 9,90/mês)',
+          bodyHtml: `
+            <div class="form-grid">
+              <p style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;margin:0;">
+                O gateway de pagamento real (Mercado Pago / Stripe) ainda não possui <code>PAYMENT_SECRET_KEY</code> configurada no servidor.
+              </p>
+              <p style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;margin:0;">
+                Você pode ativar o <strong>Modo Teste / Sandbox</strong> (validado pelo backend no Firestore) para testar todos os recursos pagos agora mesmo.
+              </p>
+              <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;">
+                <button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>
+                <button type="button" class="btn btn-primary" id="activate-demo-pro-btn">Ativar Pro (Modo Teste)</button>
+              </div>
+            </div>
+          `,
+          onMount(modalEl, close) {
+            modalEl.querySelector('#activate-demo-pro-btn').addEventListener('click', async () => {
+              try {
+                await apiRequest('/subscriptions/activate-demo', { method: 'POST' });
+                close();
+                await actions.refreshUserProfile();
+                await modalSuccess('DS Finance Pro Ativado', 'Todos os recursos Pro foram liberados na sua conta via validação do backend.');
+                actions.navigate('plans');
+              } catch (err) {
+                modalError('Erro ao ativar Pro', err.message);
+              }
+            });
+          }
+        });
+        return;
       }
       if (res.checkoutUrl) {
         window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
@@ -97,6 +153,10 @@ export function renderPlansPage(container, state, actions) {
 
   container.querySelector('#plans-compare-btn').addEventListener('click', () => {
     modalComparePlans(startCheckout);
+  });
+
+  container.querySelectorAll('[data-pro-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => actions.navigate(btn.dataset.proNav));
   });
 
   const subBtn = container.querySelector('#subscribe-pro-btn');

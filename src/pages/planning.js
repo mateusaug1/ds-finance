@@ -164,9 +164,102 @@ export function renderPlanningPage(container, state, actions) {
         </div>
       `}
     </div>
+    <div class="dashboard-bottom-grid" style="margin-top:20px;">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Alertas Inteligentes</h3>
+            <p class="card-subtitle">Análise automática de variações e compromissos</p>
+          </div>
+          <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}">${isPro ? 'Pro Ativo' : 'PRO'}</span>
+        </div>
+        ${!isPro ? `
+          <div class="empty-state" style="padding:20px;">
+            <i data-lucide="bell-ring"></i>
+            <p>Desbloqueie alertas inteligentes de aumento de gastos e comprometimento de renda no plano Pro.</p>
+            <button type="button" class="btn btn-primary" data-go-plans-plan>Assinar Pro por R$ 9,90/mês</button>
+          </div>
+        ` : (() => {
+          const alerts = [];
+          if (monthIncome > 0 && recurringMonthlyCost / monthIncome > 0.3) {
+            alerts.push(`Suas assinaturas e contas recorrentes comprometem ${((recurringMonthlyCost / monthIncome) * 100).toFixed(0)}% da sua renda mensal.`);
+          }
+          if (totalMonthExpense > monthIncome && monthIncome > 0) {
+            alerts.push('Suas despesas deste mês já ultrapassaram suas receitas.');
+          }
+          if (alerts.length === 0) {
+            alerts.push('Nenhum alerta crítico identificado neste mês. Seu fluxo está equilibrado.');
+          }
+          return alerts.map((msg) => `
+            <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-subtle);font-size:13.5px;">
+              <i data-lucide="sparkles" style="width:17px;height:17px;color:var(--accent-primary);flex-shrink:0;"></i>
+              <span>${escapeHtml(msg)}</span>
+            </div>
+          `).join('');
+        })()}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Simulador de Economia</h3>
+            <p class="card-subtitle">Projeção com aportes mensais e rendimento</p>
+          </div>
+          <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}">${isPro ? 'Pro Ativo' : 'PRO'}</span>
+        </div>
+        ${!isPro ? `
+          <div class="empty-state" style="padding:20px;">
+            <i data-lucide="calculator"></i>
+            <p>Simule seus aportes mensais com juros compostos no DS Finance Pro.</p>
+            <button type="button" class="btn btn-primary" data-go-plans-plan>Ver Plano Pro</button>
+          </div>
+        ` : `
+          <form id="sim-form" class="form-grid">
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label class="form-label">Aporte mensal (R$)</label>
+                <input type="number" name="monthly" class="form-control" value="500" min="10" step="10" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Meses</label>
+                <input type="number" name="months" class="form-control" value="12" min="1" max="360" required />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Rendimento mensal estimado (%)</label>
+              <input type="number" name="rate" class="form-control" value="0.8" min="0" max="10" step="0.1" required />
+            </div>
+            <button type="submit" class="btn btn-secondary">Calcular projeção</button>
+            <div id="sim-result" class="badge badge-success" style="padding:10px 12px;border-radius:10px;display:none;"></div>
+          </form>
+        `}
+      </div>
+    </div>
   `;
 
   hydrateIcons(container);
+
+  container.querySelectorAll('[data-go-plans-plan]').forEach((b) => {
+    b.addEventListener('click', () => actions.navigate('plans'));
+  });
+
+  const simForm = container.querySelector('#sim-form');
+  if (simForm) {
+    simForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(simForm);
+      const pmt = Number(fd.get('monthly')) || 0;
+      const n = Number(fd.get('months')) || 1;
+      const r = (Number(fd.get('rate')) || 0) / 100;
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        total = (total + pmt) * (1 + r);
+      }
+      const resEl = container.querySelector('#sim-result');
+      resEl.style.display = 'inline-flex';
+      resEl.textContent = `Total projetado em ${n} meses: ${formatBRL(total, hideValues)}`;
+    });
+  }
 
   // Checar se algum orçamento ultrapassou 80% e disparar alerta discreto uma vez por sessão
   for (const b of budgets) {
