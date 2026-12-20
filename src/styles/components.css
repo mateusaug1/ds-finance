@@ -391,6 +391,47 @@ textarea.form-control {
   100% { background-position: -200% 0; }
 }
 
+.spin {
+  animation: dsSpin 0.9s linear infinite;
+}
+
+@keyframes dsSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrap .form-control {
+  padding-right: 42px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.password-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+.password-toggle-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
 .empty-state {
   text-align: center;
   padding: 36px 20px;

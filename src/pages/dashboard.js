@@ -75,6 +75,9 @@ export function renderDashboardPage(container, state, actions) {
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <button type="button" class="btn-icon" id="dash-refresh-btn" title="Atualizar dados">
+          <i data-lucide="refresh-cw"></i>
+        </button>
         <button type="button" class="btn btn-secondary" id="dash-toggle-hide">
           <i data-lucide="${hideValues ? 'eye' : 'eye-off'}"></i>
           <span>${hideValues ? 'Mostrar valores' : 'Ocultar valores'}</span>
@@ -223,8 +226,12 @@ export function renderDashboardPage(container, state, actions) {
   `;
 
   hydrateIcons(container);
-  renderDashboardCharts(visibleTx, categoryMap);
+  renderDashboardCharts(visibleTx, categoryMap, state.theme);
 
+  container.querySelector('#dash-refresh-btn').addEventListener('click', async () => {
+    await actions.refreshData();
+    showToast('Dados sincronizados!');
+  });
   container.querySelector('#dash-period-filter').addEventListener('change', (e) => {
     actions.setFilter({ periodFilter: e.target.value });
   });
@@ -267,7 +274,11 @@ export function renderDashboardPage(container, state, actions) {
   });
 }
 
-function renderDashboardCharts(transactions, categoryMap) {
+function renderDashboardCharts(transactions, categoryMap, theme = 'dark') {
+  const isDark = theme === 'dark';
+  const textColor = isDark ? 'rgba(247, 248, 245, 0.72)' : 'rgba(18, 20, 16, 0.75)';
+  const gridColor = isDark ? 'rgba(233, 236, 230, 0.08)' : 'rgba(11, 13, 10, 0.08)';
+
   const months = [];
   const now = new Date();
   for (let i = 5; i >= 0; i--) {
@@ -300,7 +311,15 @@ function renderDashboardCharts(transactions, categoryMap) {
           }
         ]
       },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: textColor }, grid: { color: gridColor } },
+          y: { ticks: { color: textColor }, grid: { color: gridColor } }
+        }
+      }
     }));
   }
 
@@ -314,10 +333,15 @@ function renderDashboardCharts(transactions, categoryMap) {
         labels: catLabels.length ? catLabels : ['Sem dados'],
         datasets: [{
           data: catValues.length ? catValues : [1],
-          backgroundColor: ['#B7F36B', '#679D31', '#E9ECE6', '#8FC94F', '#4E7A24', '#A8D96C', '#34402E']
+          backgroundColor: ['#B7F36B', '#679D31', '#E9ECE6', '#8FC94F', '#4E7A24', '#A8D96C', '#34402E'],
+          borderWidth: 0
         }]
       },
-      options: { responsive: true, maintainAspectRatio: false }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: textColor } } }
+      }
     }));
   }
 
@@ -332,7 +356,15 @@ function renderDashboardCharts(transactions, categoryMap) {
           { label: 'Despesas', data: expenseSeries, backgroundColor: '#679D31', borderRadius: 6 }
         ]
       },
-      options: { responsive: true, maintainAspectRatio: false }
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: textColor } } },
+        scales: {
+          x: { ticks: { color: textColor }, grid: { color: gridColor } },
+          y: { ticks: { color: textColor }, grid: { color: gridColor } }
+        }
+      }
     }));
   }
 }

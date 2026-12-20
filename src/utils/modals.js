@@ -262,7 +262,7 @@ export async function modalConfirmLogout() {
 }
 
 // 14. Configurações rápidas
-export function modalQuickSettings({ theme, onToggleTheme, hideValues, onToggleHideValues }) {
+export function modalQuickSettings({ theme, onToggleTheme, hideValues, onToggleHideValues, onOpenSettings, onLogout }) {
   openCustomModal({
     title: 'Configurações Rápidas',
     bodyHtml: `
@@ -281,6 +281,16 @@ export function modalQuickSettings({ theme, onToggleTheme, hideValues, onToggleH
           </div>
           <button type="button" class="btn btn-secondary" id="quick-hide-btn">${hideValues ? 'Mostrar' : 'Ocultar'}</button>
         </div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:4px;">
+          <button type="button" class="btn btn-secondary" id="quick-open-settings" style="flex:1;">
+            <i data-lucide="settings"></i>
+            <span>Configurações</span>
+          </button>
+          <button type="button" class="btn btn-danger" id="quick-logout-btn" style="flex:1;">
+            <i data-lucide="log-out"></i>
+            <span>Sair da conta</span>
+          </button>
+        </div>
       </div>
     `,
     onMount(modalEl, close) {
@@ -291,6 +301,14 @@ export function modalQuickSettings({ theme, onToggleTheme, hideValues, onToggleH
       modalEl.querySelector('#quick-hide-btn').addEventListener('click', () => {
         onToggleHideValues();
         close();
+      });
+      modalEl.querySelector('#quick-open-settings').addEventListener('click', () => {
+        close();
+        if (onOpenSettings) onOpenSettings();
+      });
+      modalEl.querySelector('#quick-logout-btn').addEventListener('click', async () => {
+        close();
+        if (onLogout) await onLogout();
       });
     }
   });

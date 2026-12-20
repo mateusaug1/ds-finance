@@ -112,6 +112,7 @@ export default async function handler(req, res) {
       return sendJson(res, 200, {
         status: 'ok',
         service: 'DS Finance API',
+        version: '2.0.0',
         firebaseAdminConfigured: isFirebaseAdminConfigured(),
         timestamp: new Date().toISOString()
       });

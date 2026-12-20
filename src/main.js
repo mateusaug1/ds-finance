@@ -138,10 +138,10 @@ function renderApp() {
     <div class="app-shell">
       <aside class="sidebar">
         <div class="sidebar-brand">
-          <div class="brand-mark">DS</div>
+          <div class="brand-mark"><img src="/logo-ds.png" alt="DS Finance" /></div>
           <div class="sidebar-brand-text">
             <h2>DS Finance</h2>
-            <span>${isPro ? 'Plano Pro' : 'Plano Free'}</span>
+            <span>${isPro ? 'Plano Pro' : 'Plano Free'} • V2</span>
           </div>
         </div>
 
@@ -170,15 +170,21 @@ function renderApp() {
       <div class="main-area">
         <header class="topbar">
           <div class="topbar-title" style="display:flex;align-items:center;gap:10px;">
-            <div class="brand-mark mobile-only" style="width:32px;height:32px;font-size:13px;">DS</div>
+            <div class="brand-mark mobile-only" style="width:34px;height:34px;"><img src="/logo-ds.png" alt="DS Finance" /></div>
             <h1>${PAGE_TITLES[state.currentPage] || 'DS Finance'}</h1>
           </div>
           <div class="topbar-actions">
             <button type="button" class="btn-icon" id="topbar-theme-btn" title="Alternar tema">
               <i data-lucide="${state.theme === 'dark' ? 'sun' : 'moon'}"></i>
             </button>
-            <button type="button" class="btn-icon" id="topbar-settings-btn" title="Configurações rápidas">
+            <button type="button" class="btn-icon" id="topbar-quick-btn" title="Configurações rápidas">
               <i data-lucide="sliders-horizontal"></i>
+            </button>
+            <button type="button" class="btn-icon" id="topbar-settings-btn" title="Configurações">
+              <i data-lucide="settings"></i>
+            </button>
+            <button type="button" class="btn-icon" id="topbar-logout-btn" title="Sair da conta">
+              <i data-lucide="log-out"></i>
             </button>
           </div>
         </header>
@@ -187,12 +193,17 @@ function renderApp() {
       </div>
 
       <nav class="mobile-bottom-nav">
-        ${['dashboard', 'transactions', 'planning', 'ai', 'shopping'].map((id) => {
+        ${['dashboard', 'transactions', 'planning', 'ai', 'settings'].map((id) => {
           const item = navItems.find((n) => n.id === id);
+          const shortLabel =
+            id === 'transactions' ? 'Finanças' :
+            id === 'planning' ? 'Metas' :
+            id === 'settings' ? 'Config.' :
+            item.label;
           return `
             <button type="button" class="mobile-nav-btn ${state.currentPage === id ? 'active' : ''}" data-nav-page="${id}">
               <i data-lucide="${item.icon}"></i>
-              <span>${id === 'transactions' ? 'Finanças' : id === 'planning' ? 'Metas' : item.label.replace('DS ', '')}</span>
+              <span>${shortLabel}</span>
             </button>
           `;
         }).join('')}
@@ -202,26 +213,32 @@ function renderApp() {
 
   hydrateIcons(appRoot);
 
+  async function handleLogout() {
+    if (await modalConfirmLogout()) {
+      await logoutUser();
+    }
+  }
+
   appRoot.querySelectorAll('[data-nav-page]').forEach((btn) => {
     btn.addEventListener('click', () => actions.navigate(btn.dataset.navPage));
   });
 
   appRoot.querySelector('#sidebar-theme-btn').addEventListener('click', actions.toggleTheme);
   appRoot.querySelector('#topbar-theme-btn').addEventListener('click', actions.toggleTheme);
-  appRoot.querySelector('#topbar-settings-btn').addEventListener('click', () => {
+  appRoot.querySelector('#topbar-settings-btn').addEventListener('click', () => actions.navigate('settings'));
+  appRoot.querySelector('#topbar-logout-btn').addEventListener('click', handleLogout);
+  appRoot.querySelector('#topbar-quick-btn').addEventListener('click', () => {
     modalQuickSettings({
       theme: state.theme,
       onToggleTheme: actions.toggleTheme,
       hideValues: state.hideValues,
-      onToggleHideValues: actions.toggleHideValues
+      onToggleHideValues: actions.toggleHideValues,
+      onOpenSettings: () => actions.navigate('settings'),
+      onLogout: handleLogout
     });
   });
 
-  appRoot.querySelector('#sidebar-logout-btn').addEventListener('click', async () => {
-    if (await modalConfirmLogout()) {
-      await logoutUser();
-    }
-  });
+  appRoot.querySelector('#sidebar-logout-btn').addEventListener('click', handleLogout);
 
   renderCurrentPage();
 }

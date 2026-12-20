@@ -8,6 +8,21 @@ import {
 import { hydrateIcons } from '../utils/icons.js';
 import { modalError, modalSuccess, modalWelcome, openCustomModal, showToast } from '../utils/modals.js';
 
+function formatAuthError(err) {
+  const code = err?.code || '';
+  const map = {
+    'auth/invalid-credential': 'E-mail ou senha incorretos.',
+    'auth/user-not-found': 'Nenhuma conta encontrada com este e-mail.',
+    'auth/wrong-password': 'Senha incorreta.',
+    'auth/email-already-in-use': 'Este e-mail já está cadastrado.',
+    'auth/weak-password': 'A senha deve ter pelo menos 6 caracteres.',
+    'auth/invalid-email': 'Formato de e-mail inválido.',
+    'auth/too-many-requests': 'Muitas tentativas seguidas. Aguarde alguns minutos.',
+    'auth/popup-closed-by-user': 'Login com Google cancelado.'
+  };
+  return map[code] || err?.message || 'Erro ao autenticar.';
+}
+
 export function renderAuthPage(container) {
   const configured = isFirebaseConfigured();
   let mode = 'login';
@@ -17,10 +32,10 @@ export function renderAuthPage(container) {
       <div class="auth-page">
         <aside class="auth-hero">
           <div style="display:flex;align-items:center;gap:12px;">
-            <div class="brand-mark">DS</div>
+            <div class="brand-mark"><img src="/logo-ds.png" alt="DS Finance" /></div>
             <div>
               <strong style="font-size:18px;letter-spacing:-0.02em;">DS Finance</strong>
-              <span style="display:block;font-size:12px;color:rgba(247,248,245,0.6);">Marca DS</span>
+              <span style="display:block;font-size:12px;color:rgba(247,248,245,0.6);">Marca DS • V2</span>
             </div>
           </div>
 
@@ -48,7 +63,7 @@ export function renderAuthPage(container) {
           </div>
 
           <div style="font-size:12.5px;color:rgba(247,248,245,0.5);">
-            DS Finance — Plataforma de Finanças Pessoais
+            DS Finance V2 — Plataforma de Finanças Pessoais
           </div>
         </aside>
 
@@ -59,7 +74,7 @@ export function renderAuthPage(container) {
                 <h2 style="margin:0;font-size:22px;letter-spacing:-0.02em;">${mode === 'login' ? 'Entrar no DS Finance' : 'Criar conta gratuita'}</h2>
                 <p class="card-subtitle">Controle seu dinheiro. Organize seu futuro.</p>
               </div>
-              <div class="brand-mark">DS</div>
+              <div class="brand-mark"><img src="/logo-ds.png" alt="DS Finance" /></div>
             </div>
 
             ${!configured ? `
@@ -94,13 +109,23 @@ export function renderAuthPage(container) {
 
               <div class="form-group">
                 <label class="form-label">Senha</label>
-                <input type="password" name="password" class="form-control" required minlength="6" placeholder="Mínimo 6 caracteres" />
+                <div class="password-wrap">
+                  <input type="password" name="password" class="form-control" required minlength="6" placeholder="Mínimo 6 caracteres" />
+                  <button type="button" class="password-toggle-btn" data-toggle-pass aria-label="Mostrar senha">
+                    <i data-lucide="eye"></i>
+                  </button>
+                </div>
               </div>
 
               ${mode === 'register' ? `
                 <div class="form-group">
                   <label class="form-label">Confirmação de senha</label>
-                  <input type="password" name="confirmPassword" class="form-control" required minlength="6" placeholder="Repita a senha" />
+                  <div class="password-wrap">
+                    <input type="password" name="confirmPassword" class="form-control" required minlength="6" placeholder="Repita a senha" />
+                    <button type="button" class="password-toggle-btn" data-toggle-pass aria-label="Mostrar confirmação de senha">
+                      <i data-lucide="eye"></i>
+                    </button>
+                  </div>
                 </div>
                 <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;">
                   <input type="checkbox" name="terms" required style="margin-top:3px;" />
@@ -130,6 +155,16 @@ export function renderAuthPage(container) {
     `;
 
     hydrateIcons(container);
+
+    container.querySelectorAll('[data-toggle-pass]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = btn.parentElement.querySelector('input');
+        const showing = input.type === 'text';
+        input.type = showing ? 'password' : 'text';
+        btn.innerHTML = `<i data-lucide="${showing ? 'eye' : 'eye-off'}"></i>`;
+        hydrateIcons(btn);
+      });
+    });
 
     container.querySelectorAll('[data-auth-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -212,7 +247,7 @@ export function renderAuthPage(container) {
           showToast('Login realizado com sucesso!');
         }
       } catch (err) {
-        modalError('Falha na autenticação', err.message);
+        modalError('Falha na autenticação', formatAuthError(err));
       } finally {
         submitBtn.disabled = false;
       }
@@ -227,7 +262,7 @@ export function renderAuthPage(container) {
           showToast('Bem-vindo de volta!');
         }
       } catch (err) {
-        modalError('Erro no login com Google', err.message);
+        modalError('Erro no login com Google', formatAuthError(err));
       }
     });
   }

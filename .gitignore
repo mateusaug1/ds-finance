@@ -15,6 +15,4 @@ dist/
 .DS_Store
 Thumbs.db
 DS-Finance.zip
-
-# Service Account JSON (nunca commitar)
 *-firebase-adminsdk-*.json

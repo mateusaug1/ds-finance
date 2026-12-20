@@ -35,7 +35,7 @@ export function renderPlanningPage(container, state, actions) {
   const projectedBalance = monthIncome - Math.max(totalMonthExpense, recurringMonthlyCost);
 
   container.innerHTML = `
-    <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+    <div class="kpi-grid-3">
       <div class="card kpi-card">
         <div class="kpi-label"><span>Previsão de saldo do mês</span><i data-lucide="calendar-check"></i></div>
         <div class="kpi-value">${formatBRL(projectedBalance, hideValues)}</div>
