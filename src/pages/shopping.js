@@ -11,7 +11,7 @@ import { hydrateIcons } from '../utils/icons.js';
 import { modalError, modalUpgradePro, openCustomModal, showToast } from '../utils/modals.js';
 
 export async function renderShoppingPage(container, state, actions) {
-  const isPro = state.userProfile?.plan === 'pro' || state.userProfile?.role === 'admin';
+  const isPro = state.userProfile?.role === 'admin' || state.userProfile?.isAdmin || (state.userProfile?.plan === 'pro' && state.userProfile?.subscriptionStatus === 'active');
   let results = [];
   let compareList = [];
   let searching = false;

@@ -19,8 +19,8 @@ export function renderSettingsPage(container, state, actions) {
             <h3 class="card-title">Perfil da Conta</h3>
             <p class="card-subtitle">Gerencie seus dados pessoais e segurança</p>
           </div>
-          <span class="badge ${userProfile?.plan === 'pro' ? 'badge-success' : 'badge-neutral'}">
-            ${userProfile?.plan === 'pro' ? 'DS Finance Pro' : 'DS Finance Free'}
+          <span class="badge ${(userProfile?.role === 'admin' || userProfile?.isAdmin || (userProfile?.plan === 'pro' && userProfile?.subscriptionStatus === 'active')) ? 'badge-success' : 'badge-neutral'}">
+            ${(userProfile?.role === 'admin' || userProfile?.isAdmin || (userProfile?.plan === 'pro' && userProfile?.subscriptionStatus === 'active')) ? 'DS Finance Pro' : 'DS Finance Free'}
           </span>
         </div>
 

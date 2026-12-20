@@ -10,7 +10,10 @@ import {
   sanitizeAiConfigForClient
 } from '../api/_lib/aiClient.js';
 import { calculateSmartPurchaseImpact } from '../api/_lib/mercadoLivre.js';
-import { verifyWebhookSignature } from '../api/_lib/payments.js';
+import {
+  parseCaktoWebhookPayload,
+  verifyCaktoWebhookSignature
+} from '../api/_lib/payments.js';
 import handler from '../api/index.js';
 
 function createMockRes() {
@@ -83,13 +86,45 @@ test('Compra Inteligente: calcula impacto no saldo, orçamento e ordena alternat
   assert.equal(impact.cheaperAlternatives[0].savings, 150);
 });
 
-test('Webhook de pagamento: valida assinatura HMAC SHA-256', () => {
-  const secret = 'webhook_secret_123';
-  const payload = JSON.stringify({ userId: 'u1', status: 'approved' });
-  const validSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+test('Webhook Cakto: valida assinatura HMAC-SHA256 (v1=...) e extrai payload', () => {
+  const secret = 'cakto_webhook_secret_123';
+  const timestamp = '1734710400';
+  const rawBody = JSON.stringify({
+    event: 'purchase_approved',
+    data: {
+      customer: {
+        email: 'Cliente@Exemplo.com',
+        name: 'Maria Silva',
+        cpf: '123.456.789-00'
+      },
+      subscription: {
+        id: 'sub_cakto_999',
+        status: 'active',
+        amount: 9.9,
+        startDate: '2026-12-20T12:00:00Z',
+        nextBillingDate: '2027-01-20T12:00:00Z'
+      }
+    }
+  });
 
-  assert.equal(verifyWebhookSignature(payload, validSig, secret), true);
-  assert.equal(verifyWebhookSignature(payload, 'assinatura_invalida', secret), false);
+  const validHex = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest('hex');
+
+  assert.equal(verifyCaktoWebhookSignature(rawBody, timestamp, `v1=${validHex}`, secret), true);
+  assert.equal(verifyCaktoWebhookSignature(rawBody, timestamp, validHex, secret), false);
+  assert.equal(verifyCaktoWebhookSignature(rawBody, '0000000', `v1=${validHex}`, secret), false);
+  assert.equal(verifyCaktoWebhookSignature(rawBody, timestamp, 'v1=assinatura_invalida', secret), false);
+
+  const parsed = parseCaktoWebhookPayload(JSON.parse(rawBody));
+  assert.equal(parsed.event, 'purchase_approved');
+  assert.equal(parsed.customer.email, 'cliente@exemplo.com');
+  assert.equal(parsed.customer.name, 'Maria Silva');
+  assert.equal(parsed.customer.cpf, '123.456.789-00');
+  assert.equal(parsed.subscription.id, 'sub_cakto_999');
+  assert.equal(parsed.subscription.status, 'active');
+  assert.equal(parsed.subscription.amount, 9.9);
 });
 
 test('API Router: /api/health responde 200 e rotas privadas exigem Bearer token', async () => {

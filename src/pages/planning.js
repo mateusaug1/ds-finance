@@ -18,7 +18,7 @@ import {
 
 export function renderPlanningPage(container, state, actions) {
   const { budgets, goals, transactions, selectedMonth, hideValues, userProfile } = state;
-  const isPro = userProfile?.plan === 'pro' || userProfile?.role === 'admin';
+  const isPro = userProfile?.role === 'admin' || userProfile?.isAdmin || (userProfile?.plan === 'pro' && userProfile?.subscriptionStatus === 'active');
 
   const monthExpenses = transactions.filter(
     (t) => t.type === 'expense' && String(t.date || '').startsWith(selectedMonth)

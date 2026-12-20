@@ -135,22 +135,25 @@ export async function renderAdminPage(container, state) {
             <div class="form-group">
               <label class="form-label">Provedor</label>
               <select name="provider" class="form-control">
-                <option value="mercadopago" ${integrations.payment.provider === 'mercadopago' ? 'selected' : ''}>Mercado Pago</option>
-                <option value="stripe" ${integrations.payment.provider === 'stripe' ? 'selected' : ''}>Stripe</option>
+                <option value="cakto" ${integrations.payment.provider === 'cakto' || !integrations.payment.provider ? 'selected' : ''}>Cakto</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">URL Base da Aplicação</label>
-              <input type="url" name="appBaseUrl" class="form-control" value="${escapeHtml(integrations.payment.appBaseUrl)}" placeholder="https://seu-app.vercel.app" />
+              <label class="form-label">Link de Checkout Cakto</label>
+              <input type="url" name="checkoutUrl" class="form-control" value="${escapeHtml(integrations.payment.checkoutUrl || 'https://pay.cakto.com.br/37i95ke_1511305')}" placeholder="https://pay.cakto.com.br/..." />
             </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">URL Base da Aplicação</label>
+            <input type="url" name="appBaseUrl" class="form-control" value="${escapeHtml(integrations.payment.appBaseUrl)}" placeholder="https://seu-app.vercel.app" />
           </div>
           <div class="form-grid-2">
             <div class="form-group">
-              <label class="form-label">Secret Key</label>
+              <label class="form-label">Secret Key / Access Token (Opcional)</label>
               <input type="password" name="secretKey" class="form-control" value="${escapeHtml(integrations.payment.maskedSecretKey)}" autocomplete="new-password" />
             </div>
             <div class="form-group">
-              <label class="form-label">Webhook Secret</label>
+              <label class="form-label">Webhook Secret (Cakto)</label>
               <input type="password" name="webhookSecret" class="form-control" value="${escapeHtml(integrations.payment.maskedWebhookSecret)}" autocomplete="new-password" />
             </div>
           </div>
@@ -254,6 +257,7 @@ export async function renderAdminPage(container, state) {
         method: 'POST',
         body: JSON.stringify({
           provider: fd.get('provider'),
+          checkoutUrl: fd.get('checkoutUrl'),
           appBaseUrl: fd.get('appBaseUrl'),
           secretKey: fd.get('secretKey'),
           webhookSecret: fd.get('webhookSecret')

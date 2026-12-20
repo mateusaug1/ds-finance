@@ -19,3 +19,10 @@ A DS AI foi projetada para não depender de nenhum provedor ou modelo fixo. O ad
 ## Teste de Conexão
 
 Use o botão **Testar Conexão** no painel administrativo para validar endpoint, autenticação, formato e latência antes de salvar.
+
+## Limites de Uso e Integração com Pagamentos (Cakto)
+
+- **Plano Free**: limite de 15 mensagens mensais no DS AI (`users/{uid}/usage/{YYYY-MM}`).
+- **Plano DS Finance Pro (R$ 9,90/mês)**: limite ampliado (500 mensagens/mês), liberado automaticamente quando o webhook da Cakto (`/api/payments/webhook`) confirma `purchase_approved` e grava `plan: "pro"` e `subscriptionStatus: "active"` em `users/{uid}` e `subscriptions/{uid}`.
+- **Configuração da Cakto**: defina `PAYMENT_PROVIDER=cakto`, `PAYMENT_WEBHOOK_SECRET` (apenas no servidor, nunca no frontend) e `PAYMENT_CHECKOUT_URL=https://pay.cakto.com.br/37i95ke_1511305` (também configurável via **Painel Administrativo > Gateway de Pagamentos**).
+- Caso a assinatura seja reembolsada (`refund`), estornada (`chargeback`) ou cancelada (`subscription_canceled`), o backend altera `subscriptionStatus` e bloqueia imediatamente os recursos exclusivos Pro.

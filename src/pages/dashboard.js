@@ -15,7 +15,7 @@ export function renderDashboardPage(container, state, actions) {
   destroyCharts();
 
   const { transactions, goals, budgets, hideValues, selectedMonth, periodFilter, userProfile } = state;
-  const isPro = userProfile?.plan === 'pro' || userProfile?.role === 'admin';
+  const isPro = userProfile?.role === 'admin' || userProfile?.isAdmin || (userProfile?.plan === 'pro' && userProfile?.subscriptionStatus === 'active');
 
   // Respeitar histórico de 30 dias no plano Free
   const cutoffDate = new Date();

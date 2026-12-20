@@ -44,7 +44,8 @@ export async function authenticateRequest(req, res) {
       decoded.admin === true ||
       (email && adminEmails.includes(email));
 
-    const plan = userData.plan === 'pro' && userData.subscriptionStatus !== 'canceled'
+    const subscriptionStatus = userData.subscriptionStatus || (userData.plan === 'pro' ? 'active' : 'inactive');
+    const plan = userData.plan === 'pro' && subscriptionStatus === 'active'
       ? 'pro'
       : 'free';
 
@@ -55,6 +56,7 @@ export async function authenticateRequest(req, res) {
       role: isAdmin ? 'admin' : 'user',
       isAdmin,
       plan,
+      subscriptionStatus,
       db
     };
   } catch (err) {

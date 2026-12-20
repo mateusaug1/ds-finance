@@ -1,27 +1,69 @@
+import { doc, getDoc } from 'firebase/firestore';
 import { apiRequest } from '../services/api.js';
+import { db } from '../services/firebase.js';
 import { hydrateIcons } from '../utils/icons.js';
 import {
   modalComparePlans,
   modalConfirmCancellation,
   modalError,
-  modalSuccess,
-  openCustomModal,
   showToast
 } from '../utils/modals.js';
 
+const CAKTO_CHECKOUT_URL =
+  import.meta.env.VITE_PAYMENT_CHECKOUT_URL || 'https://pay.cakto.com.br/37i95ke_1511305';
+
+function formatStatusLabel(status, isProActive) {
+  if (isProActive) return 'Ativo';
+  switch (String(status || '').toLowerCase()) {
+    case 'canceled':
+    case 'cancelled':
+      return 'Cancelado (Inativo)';
+    case 'refunded':
+      return 'Reembolsado (Inativo)';
+    case 'chargeback':
+      return 'Estornado (Inativo)';
+    default:
+      return 'Inativo';
+  }
+}
+
 export function renderPlansPage(container, state, actions) {
-  const isPro = state.userProfile?.plan === 'pro' || state.userProfile?.role === 'admin';
+  const isAdmin = state.userProfile?.isAdmin || state.userProfile?.role === 'admin';
+  const currentStatus = state.userProfile?.subscriptionStatus || 'inactive';
+  const isPro = isAdmin || (state.userProfile?.plan === 'pro' && currentStatus === 'active');
 
   container.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
       <div>
         <h2 style="margin:0;font-size:22px;">Planos DS Finance</h2>
-        <p class="card-subtitle">Plano atual: <strong>${isPro ? 'DS Finance Pro' : 'DS Finance Free'}</strong></p>
+        <p class="card-subtitle">
+          Plano atual: <strong>${isPro ? 'DS Finance Pro' : 'DS Finance Free'}</strong>
+          • Status da assinatura:
+          <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}" id="plans-status-badge">
+            ${formatStatusLabel(currentStatus, isPro)}
+          </span>
+        </p>
       </div>
       <button type="button" class="btn btn-secondary" id="plans-compare-btn">
         <i data-lucide="columns-2"></i>
         <span>Comparar planos</span>
       </button>
+    </div>
+
+    <div class="card" id="subscription-status-card" style="margin-bottom:20px;">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Status da Assinatura</h3>
+          <p class="card-subtitle" id="subscription-status-subtitle">Consultando dados da assinatura no Firestore...</p>
+        </div>
+        <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}" id="subscription-status-pill">
+          ${isPro ? 'Ativo' : 'Inativo'}
+        </span>
+      </div>
+      <div id="subscription-status-details" style="display:flex;flex-wrap:wrap;gap:16px;font-size:13.5px;color:var(--text-secondary);">
+        <span><strong>Plano:</strong> ${isPro ? 'DS Finance Pro' : 'DS Finance Free'}</span>
+        <span><strong>Status:</strong> ${formatStatusLabel(currentStatus, isPro)}</span>
+      </div>
     </div>
 
     <div class="plans-grid" style="margin-bottom:24px;">
@@ -49,7 +91,7 @@ export function renderPlansPage(container, state, actions) {
         <span class="badge badge-success">Recomendado</span>
         <h3 style="margin:12px 0 4px;font-size:20px;">DS Finance Pro</h3>
         <div class="plan-price" style="color:var(--accent-primary);">R$ 9,90 <span style="font-size:14px;font-weight:400;color:var(--text-muted);">/mês</span></div>
-        <p class="card-subtitle">Poder máximo com inteligência artificial e compras inteligentes.</p>
+        <p class="card-subtitle">Pagamento seguro via Cakto (Cartão, PIX Automático ou PIX • taxa R$ 0,99).</p>
 
         <ul class="plan-features">
           <li><i data-lucide="check"></i><span>Todos os recursos gratuitos</span></li>
@@ -79,17 +121,17 @@ export function renderPlansPage(container, state, actions) {
       <div class="card-header">
         <div>
           <h3 class="card-title">Central de Recursos Pro</h3>
-          <p class="card-subtitle">${isPro ? 'Todos os recursos pagos estão liberados na sua conta.' : 'Assine o plano Pro (R$ 9,90/mês) para desbloquear estas ferramentas.'}</p>
+          <p class="card-subtitle">${isPro ? 'Todos os recursos pagos estão liberados na sua conta.' : 'Funcionalidades Pro bloqueadas. Assine o plano Pro (R$ 9,90/mês) para desbloquear.'}</p>
         </div>
-        <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}">${isPro ? 'Pro Ativo' : 'Pago (Pro)'}</span>
+        <span class="badge ${isPro ? 'badge-success' : 'badge-neutral'}">${isPro ? 'Pro Ativo' : 'Bloqueado (Inativo)'}</span>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;">
-        <button type="button" class="btn btn-secondary" data-pro-nav="reports">
-          <i data-lucide="bar-chart-3"></i>
+        <button type="button" class="btn btn-secondary" data-pro-nav="reports" ${!isPro ? 'data-pro-locked="true"' : ''}>
+          <i data-lucide="${isPro ? 'bar-chart-3' : 'lock'}"></i>
           <span>Relatórios Avançados</span>
         </button>
-        <button type="button" class="btn btn-secondary" data-pro-nav="shopping">
-          <i data-lucide="shopping-bag"></i>
+        <button type="button" class="btn btn-secondary" data-pro-nav="shopping" ${!isPro ? 'data-pro-locked="true"' : ''}>
+          <i data-lucide="${isPro ? 'shopping-bag' : 'lock'}"></i>
           <span>DS Shopping (Mercado Livre)</span>
         </button>
         <button type="button" class="btn btn-secondary" data-pro-nav="planning">
@@ -106,57 +148,86 @@ export function renderPlansPage(container, state, actions) {
 
   hydrateIcons(container);
 
-  async function startCheckout() {
+  function startCheckout() {
+    window.open(CAKTO_CHECKOUT_URL, '_blank', 'noopener,noreferrer');
+    showToast('Redirecionando para o checkout seguro da Cakto...');
+  }
+
+  async function loadFirestoreSubscriptionStatus() {
+    const subtitleEl = container.querySelector('#subscription-status-subtitle');
+    const pillEl = container.querySelector('#subscription-status-pill');
+    const detailsEl = container.querySelector('#subscription-status-details');
+    const badgeEl = container.querySelector('#plans-status-badge');
+
+    if (!db || !state.user?.uid) {
+      if (subtitleEl) subtitleEl.textContent = 'Status carregado do perfil atual.';
+      return;
+    }
+
     try {
-      const res = await apiRequest('/subscriptions/checkout', { method: 'POST' });
-      if (!res.configured) {
-        openCustomModal({
-          title: 'Assinatura DS Finance Pro (R$ 9,90/mês)',
-          bodyHtml: `
-            <div class="form-grid">
-              <p style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;margin:0;">
-                O gateway de pagamento real (Mercado Pago / Stripe) ainda não possui <code>PAYMENT_SECRET_KEY</code> configurada no servidor.
-              </p>
-              <p style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;margin:0;">
-                Você pode ativar o <strong>Modo Teste / Sandbox</strong> (validado pelo backend no Firestore) para testar todos os recursos pagos agora mesmo.
-              </p>
-              <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px;">
-                <button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>
-                <button type="button" class="btn btn-primary" id="activate-demo-pro-btn">Ativar Pro (Modo Teste)</button>
-              </div>
-            </div>
-          `,
-          onMount(modalEl, close) {
-            modalEl.querySelector('#activate-demo-pro-btn').addEventListener('click', async () => {
-              try {
-                await apiRequest('/subscriptions/activate-demo', { method: 'POST' });
-                close();
-                await actions.refreshUserProfile();
-                await modalSuccess('DS Finance Pro Ativado', 'Todos os recursos Pro foram liberados na sua conta via validação do backend.');
-                actions.navigate('plans');
-              } catch (err) {
-                modalError('Erro ao ativar Pro', err.message);
-              }
-            });
-          }
-        });
-        return;
+      const [userSnap, subSnap] = await Promise.all([
+        getDoc(doc(db, 'users', state.user.uid)),
+        getDoc(doc(db, 'subscriptions', state.user.uid))
+      ]);
+
+      const userData = userSnap.exists() ? userSnap.data() : {};
+      const subData = subSnap.exists() ? subSnap.data() : {};
+
+      const resolvedStatus = userData.subscriptionStatus || subData.status || currentStatus;
+      const resolvedPlan = userData.plan || subData.plan || state.userProfile?.plan || 'free';
+      const active = isAdmin || (resolvedPlan === 'pro' && resolvedStatus === 'active');
+
+      const label = formatStatusLabel(resolvedStatus, active);
+      if (pillEl) {
+        pillEl.textContent = active ? 'Ativo' : 'Inativo';
+        pillEl.className = `badge ${active ? 'badge-success' : 'badge-neutral'}`;
       }
-      if (res.checkoutUrl) {
-        window.open(res.checkoutUrl, '_blank', 'noopener,noreferrer');
-        showToast('Redirecionando para o pagamento seguro...');
+      if (badgeEl) {
+        badgeEl.textContent = label;
+        badgeEl.className = `badge ${active ? 'badge-success' : 'badge-neutral'}`;
       }
-    } catch (err) {
-      modalError('Erro ao iniciar assinatura', err.message);
+      if (subtitleEl) {
+        subtitleEl.textContent = active
+          ? 'Sua assinatura DS Finance Pro está ativa e todos os recursos estão liberados.'
+          : 'Assinatura inativa. Os recursos exclusivos Pro permanecem bloqueados até a ativação.';
+      }
+
+      const parts = [
+        `<span><strong>Plano:</strong> ${active ? 'DS Finance Pro' : 'DS Finance Free'}</span>`,
+        `<span><strong>Status:</strong> ${label}</span>`
+      ];
+      if (subData.provider) {
+        parts.push(`<span><strong>Provedor:</strong> ${String(subData.provider).toUpperCase()}</span>`);
+      }
+      if (subData.startDate) {
+        parts.push(`<span><strong>Início:</strong> ${new Date(subData.startDate).toLocaleDateString('pt-BR')}</span>`);
+      }
+      if (subData.nextBillingDate) {
+        parts.push(`<span><strong>Próxima cobrança:</strong> ${new Date(subData.nextBillingDate).toLocaleDateString('pt-BR')}</span>`);
+      }
+      if (detailsEl) detailsEl.innerHTML = parts.join('');
+    } catch {
+      if (subtitleEl) {
+        subtitleEl.textContent = 'Não foi possível consultar o Firestore agora; exibindo status em cache.';
+      }
     }
   }
+
+  loadFirestoreSubscriptionStatus();
 
   container.querySelector('#plans-compare-btn').addEventListener('click', () => {
     modalComparePlans(startCheckout);
   });
 
   container.querySelectorAll('[data-pro-nav]').forEach((btn) => {
-    btn.addEventListener('click', () => actions.navigate(btn.dataset.proNav));
+    btn.addEventListener('click', () => {
+      if (btn.dataset.proLocked === 'true') {
+        showToast('Recurso exclusivo Pro. Assine via Cakto para desbloquear.');
+        startCheckout();
+        return;
+      }
+      actions.navigate(btn.dataset.proNav);
+    });
   });
 
   const subBtn = container.querySelector('#subscribe-pro-btn');

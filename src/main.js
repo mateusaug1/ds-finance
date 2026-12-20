@@ -123,7 +123,7 @@ function renderApp() {
   }
 
   const isAdmin = state.userProfile?.isAdmin || state.userProfile?.role === 'admin';
-  const isPro = state.userProfile?.plan === 'pro' || isAdmin;
+  const isPro = isAdmin || (state.userProfile?.plan === 'pro' && state.userProfile?.subscriptionStatus === 'active');
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
@@ -144,7 +144,7 @@ function renderApp() {
           <div class="brand-mark"><img src="/logo-ds.png" alt="DS Finance" /></div>
           <div class="sidebar-brand-text">
             <h2>DS Finance</h2>
-            <span>${isPro ? 'Plano Pro' : 'Plano Free'} • V3</span>
+            <span>${isPro ? 'Plano Pro' : 'Plano Free'} • V4</span>
           </div>
         </div>
 

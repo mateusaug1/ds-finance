@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { decryptSecret, encryptSecret, maskSecret } from './crypto.js';
 
+export const CAKTO_DEFAULT_CHECKOUT_URL = 'https://pay.cakto.com.br/37i95ke_1511305';
+
 export const PLANS = {
   free: {
     id: 'free',
@@ -22,9 +24,10 @@ export const PLANS = {
 
 export async function loadPaymentConfig(db) {
   const fallback = {
-    provider: process.env.PAYMENT_PROVIDER || 'mercadopago',
+    provider: process.env.PAYMENT_PROVIDER || 'cakto',
     secretKey: process.env.PAYMENT_SECRET_KEY || '',
     webhookSecret: process.env.PAYMENT_WEBHOOK_SECRET || '',
+    checkoutUrl: process.env.PAYMENT_CHECKOUT_URL || CAKTO_DEFAULT_CHECKOUT_URL,
     appBaseUrl: process.env.APP_BASE_URL || ''
   };
   if (!db) return fallback;
@@ -34,13 +37,14 @@ export async function loadPaymentConfig(db) {
     if (!snap.exists) return fallback;
     const data = snap.data() || {};
     return {
-      provider: data.provider || fallback.provider,
+      provider: data.provider && data.provider !== 'mercadopago' ? data.provider : fallback.provider,
       secretKey: data.encryptedSecretKey
         ? decryptSecret(data.encryptedSecretKey) || fallback.secretKey
         : fallback.secretKey,
       webhookSecret: data.encryptedWebhookSecret
         ? decryptSecret(data.encryptedWebhookSecret) || fallback.webhookSecret
         : fallback.webhookSecret,
+      checkoutUrl: data.checkoutUrl || fallback.checkoutUrl,
       appBaseUrl: data.appBaseUrl || fallback.appBaseUrl,
       updatedAt: data.updatedAt || null
     };
@@ -59,7 +63,8 @@ export async function savePaymentConfig(db, input) {
     : current.webhookSecret;
 
   const payload = {
-    provider: String(input.provider || 'mercadopago').trim(),
+    provider: String(input.provider || 'cakto').trim() || 'cakto',
+    checkoutUrl: String(input.checkoutUrl || current.checkoutUrl || CAKTO_DEFAULT_CHECKOUT_URL).trim(),
     appBaseUrl: String(input.appBaseUrl || '').trim(),
     encryptedSecretKey: nextSecret ? encryptSecret(nextSecret) : '',
     encryptedWebhookSecret: nextWebhook ? encryptSecret(nextWebhook) : '',
@@ -72,6 +77,7 @@ export async function savePaymentConfig(db, input) {
 
   return {
     provider: payload.provider,
+    checkoutUrl: payload.checkoutUrl,
     appBaseUrl: payload.appBaseUrl,
     hasSecretKey: Boolean(nextSecret),
     maskedSecretKey: nextSecret ? maskSecret(nextSecret) : '',
@@ -81,117 +87,159 @@ export async function savePaymentConfig(db, input) {
   };
 }
 
-export function verifyWebhookSignature(rawBody, signatureHeader, webhookSecret) {
-  if (!webhookSecret || !signatureHeader) return false;
-  const expected = crypto
-    .createHmac('sha256', webhookSecret)
-    .update(rawBody)
-    .digest('hex');
+/**
+ * Valida assinatura HMAC-SHA256 dos webhooks da Cakto.
+ * Headers esperados:
+ *   X-Cakto-Timestamp: <timestamp>
+ *   X-Cakto-Signature: v1=<hmac-sha256>
+ * Algoritmo: HMAC-SHA256(secret, "{timestamp}.{rawBody}")
+ */
+export function verifyCaktoWebhookSignature(rawBody, timestampHeader, signatureHeader, webhookSecret) {
+  if (!webhookSecret || !timestampHeader || !signatureHeader) return false;
 
-  const sigBuf = Buffer.from(String(signatureHeader).replace(/^sha256=/, ''), 'utf8');
-  const expBuf = Buffer.from(expected, 'utf8');
+  const sigStr = String(signatureHeader).trim();
+  if (!sigStr.startsWith('v1=')) return false;
+
+  const receivedHex = sigStr.slice(3).trim().toLowerCase();
+  if (!receivedHex) return false;
+
+  const timestamp = String(timestampHeader).trim();
+  const signedPayload = `${timestamp}.${rawBody}`;
+
+  const expectedHex = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(signedPayload)
+    .digest('hex')
+    .toLowerCase();
+
+  const sigBuf = Buffer.from(receivedHex, 'utf8');
+  const expBuf = Buffer.from(expectedHex, 'utf8');
   if (sigBuf.length !== expBuf.length) return false;
   return crypto.timingSafeEqual(sigBuf, expBuf);
 }
 
-export async function createProCheckoutSession(user, paymentConfig) {
-  if (!paymentConfig.secretKey) {
-    return {
-      configured: false,
-      message: 'Gateway de pagamento ainda não configurado pelo administrador.',
-      plan: PLANS.pro
-    };
-  }
+/**
+ * Extrai e normaliza os dados de um payload de webhook da Cakto.
+ */
+export function parseCaktoWebhookPayload(payload) {
+  const root = payload && typeof payload === 'object' ? payload : {};
+  const data = root.data && typeof root.data === 'object' ? root.data : root;
 
-  const baseUrl = paymentConfig.appBaseUrl || 'https://dsfinance.vercel.app';
-  const sessionId = `ds_sub_${crypto.randomUUID()}`;
+  const event = String(root.event || root.type || data.event || '').trim().toLowerCase();
 
-  if (paymentConfig.provider === 'mercadopago') {
-    const resp = await fetch('https://api.mercadopago.com/preapproval', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${paymentConfig.secretKey}`
-      },
-      body: JSON.stringify({
-        reason: 'DS Finance Pro — Assinatura Mensal',
-        external_reference: `${user.uid}:${sessionId}`,
-        payer_email: user.email,
-        auto_recurring: {
-          frequency: 1,
-          frequency_type: 'months',
-          transaction_amount: 9.9,
-          currency_id: 'BRL'
-        },
-        back_url: `${baseUrl}/?checkout=return`
-      })
-    });
+  const rawCustomer = data.customer || data.buyer || root.customer || root.buyer || {};
+  const customer = {
+    email: String(rawCustomer.email || data.email || '').trim().toLowerCase(),
+    name: String(rawCustomer.name || rawCustomer.fullName || data.name || '').trim(),
+    cpf: String(rawCustomer.cpf || rawCustomer.docNumber || rawCustomer.document || '').trim()
+  };
 
-    if (!resp.ok) {
-      const errText = await resp.text();
-      throw new Error(`Erro ao criar assinatura no Mercado Pago: HTTP ${resp.status} ${errText.slice(0, 140)}`);
-    }
+  const rawSub = data.subscription && typeof data.subscription === 'object' ? data.subscription : {};
+  const startDate = rawSub.startDate || rawSub.createdAt || data.paidAt || data.createdAt || new Date().toISOString();
+  const nextBillingDate =
+    rawSub.nextBillingDate ||
+    rawSub.next_payment_date ||
+    rawSub.nextChargeAt ||
+    data.nextBillingDate ||
+    null;
 
-    const data = await resp.json();
-    return {
-      configured: true,
-      provider: 'mercadopago',
-      sessionId: data.id || sessionId,
-      checkoutUrl: data.init_point || data.sandbox_init_point
-    };
-  }
+  const subscription = {
+    id: String(rawSub.id || data.subscriptionId || data.id || root.id || '').trim(),
+    status: String(rawSub.status || data.status || '').trim().toLowerCase(),
+    amount: Number(rawSub.amount ?? data.amount ?? 9.9),
+    startDate,
+    nextBillingDate
+  };
 
-  // Generic Stripe-compatible or custom gateway
-  const resp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${paymentConfig.secretKey}`,
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body: new URLSearchParams({
-      mode: 'subscription',
-      'success_url': `${baseUrl}/?checkout=success`,
-      'cancel_url': `${baseUrl}/?checkout=cancel`,
-      'client_reference_id': user.uid,
-      'customer_email': user.email,
-      'line_items[0][price_data][currency]': 'brl',
-      'line_items[0][price_data][unit_amount]': '990',
-      'line_items[0][price_data][recurring][interval]': 'month',
-      'line_items[0][price_data][product_data][name]': 'DS Finance Pro',
-      'line_items[0][quantity]': '1'
-    }).toString()
-  });
+  const userIdHint = String(
+    data.userId ||
+    root.userId ||
+    data.metadata?.uid ||
+    data.sck ||
+    (data.external_reference ? String(data.external_reference).split(':')[0] : '') ||
+    ''
+  ).trim();
 
-  if (!resp.ok) {
-    throw new Error(`Erro ao iniciar checkout no gateway (${resp.status}).`);
-  }
-
-  const data = await resp.json();
   return {
-    configured: true,
-    provider: paymentConfig.provider,
-    sessionId: data.id || sessionId,
-    checkoutUrl: data.url
+    event,
+    customer,
+    subscription,
+    userIdHint
   };
 }
 
-export async function updateUserSubscription(db, { userId, plan, status, provider, externalId }) {
+export async function resolveUserIdFromWebhook(db, parsed) {
+  if (!db || !parsed) return '';
+  if (parsed.userIdHint) {
+    return parsed.userIdHint;
+  }
+  if (parsed.customer?.email) {
+    const snap = await db
+      .collection('users')
+      .where('email', '==', parsed.customer.email.toLowerCase())
+      .limit(1)
+      .get();
+    if (!snap.empty) {
+      return snap.docs[0].id;
+    }
+  }
+  return '';
+}
+
+export async function createProCheckoutSession(user, paymentConfig) {
+  const checkoutUrl =
+    paymentConfig?.checkoutUrl ||
+    process.env.PAYMENT_CHECKOUT_URL ||
+    CAKTO_DEFAULT_CHECKOUT_URL;
+
+  return {
+    configured: true,
+    provider: 'cakto',
+    sessionId: `cakto_${user?.uid || crypto.randomUUID()}`,
+    checkoutUrl,
+    plan: PLANS.pro
+  };
+}
+
+export async function updateUserSubscription(
+  db,
+  {
+    userId,
+    plan,
+    status,
+    provider,
+    externalId,
+    startDate,
+    nextBillingDate,
+    amount,
+    customer
+  }
+) {
   if (!db || !userId) return;
   const now = new Date().toISOString();
   const isActivePro = plan === 'pro' && status === 'active';
 
-  await db.collection('subscriptions').doc(userId).set(
-    {
-      userId,
-      plan: isActivePro ? 'pro' : 'free',
-      priceBRL: isActivePro ? 9.9 : 0,
-      status,
-      provider: provider || 'manual',
-      externalId: externalId || '',
-      updatedAt: now
-    },
-    { merge: true }
-  );
+  const subscriptionDoc = {
+    userId,
+    plan: isActivePro ? 'pro' : 'free',
+    priceBRL: isActivePro ? (Number.isFinite(Number(amount)) ? Number(amount) : 9.9) : 0,
+    status,
+    provider: provider || 'cakto',
+    externalId: externalId || '',
+    updatedAt: now
+  };
+
+  if (startDate) subscriptionDoc.startDate = startDate;
+  if (nextBillingDate) subscriptionDoc.nextBillingDate = nextBillingDate;
+  if (customer && (customer.email || customer.name || customer.cpf)) {
+    subscriptionDoc.customer = {
+      email: customer.email || '',
+      name: customer.name || '',
+      cpf: customer.cpf || ''
+    };
+  }
+
+  await db.collection('subscriptions').doc(userId).set(subscriptionDoc, { merge: true });
 
   await db.collection('users').doc(userId).set(
     {

@@ -20,7 +20,7 @@ export function renderReportsPage(container, state, actions) {
   destroyReportCharts();
 
   const { transactions, hideValues, userProfile, theme } = state;
-  const isPro = userProfile?.plan === 'pro' || userProfile?.role === 'admin';
+  const isPro = userProfile?.role === 'admin' || userProfile?.isAdmin || (userProfile?.plan === 'pro' && userProfile?.subscriptionStatus === 'active');
 
   if (!isPro) {
     container.innerHTML = `

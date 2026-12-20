@@ -13,12 +13,15 @@ import {
   searchMercadoLivreProducts
 } from './_lib/mercadoLivre.js';
 import {
+  CAKTO_DEFAULT_CHECKOUT_URL,
   PLANS,
   createProCheckoutSession,
   loadPaymentConfig,
+  parseCaktoWebhookPayload,
+  resolveUserIdFromWebhook,
   savePaymentConfig,
   updateUserSubscription,
-  verifyWebhookSignature
+  verifyCaktoWebhookSignature
 } from './_lib/payments.js';
 import { maskSecret } from './_lib/crypto.js';
 import { readJsonBody, sanitizeText, sendJson } from './_lib/validation.js';
@@ -112,7 +115,7 @@ export default async function handler(req, res) {
       return sendJson(res, 200, {
         status: 'ok',
         service: 'DS Finance API',
-        version: '3.0.0',
+        version: '4.0.0',
         firebaseAdminConfigured: isFirebaseAdminConfigured(),
         timestamp: new Date().toISOString()
       });
@@ -128,7 +131,8 @@ export default async function handler(req, res) {
         name: user.name,
         role: user.role,
         isAdmin: user.isAdmin,
-        plan: user.plan
+        plan: user.plan,
+        subscriptionStatus: user.subscriptionStatus
       });
     }
 
@@ -271,15 +275,20 @@ export default async function handler(req, res) {
       return sendJson(res, 200, analysis);
     }
 
-    // 6. Assinaturas e Planos
+    // 6. Assinaturas, Planos e Webhook Cakto
     if (path === '/api/subscriptions/status' && method === 'GET') {
       const user = await authenticateRequest(req, res);
       if (!user) return;
-      const snap = await user.db.collection('subscriptions').doc(user.uid).get();
+      const [snap, paymentConfig] = await Promise.all([
+        user.db.collection('subscriptions').doc(user.uid).get(),
+        loadPaymentConfig(user.db)
+      ]);
       return sendJson(res, 200, {
         plan: user.plan,
+        subscriptionStatus: user.subscriptionStatus,
+        checkoutUrl: paymentConfig.checkoutUrl || CAKTO_DEFAULT_CHECKOUT_URL,
         plans: PLANS,
-        subscription: snap.exists ? snap.data() : { plan: user.plan, status: 'active' }
+        subscription: snap.exists ? snap.data() : { plan: user.plan, status: user.subscriptionStatus }
       });
     }
 
@@ -295,9 +304,9 @@ export default async function handler(req, res) {
       const user = await authenticateRequest(req, res);
       if (!user) return;
       const paymentConfig = await loadPaymentConfig(user.db);
-      if (paymentConfig.secretKey) {
+      if (paymentConfig.webhookSecret || paymentConfig.secretKey) {
         return sendJson(res, 400, {
-          error: 'Gateway de pagamento ativo. Utilize o checkout oficial para assinar o Pro.'
+          error: 'Gateway de pagamento Cakto ativo. Utilize o checkout oficial para assinar o Pro.'
         });
       }
       await updateUserSubscription(user.db, {
@@ -322,7 +331,7 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true, plan: 'free', status: 'canceled' });
     }
 
-    if (path === '/api/subscriptions/webhook' && method === 'POST') {
+    if ((path === '/api/payments/webhook' || path === '/api/subscriptions/webhook') && method === 'POST') {
       const rawChunks = [];
       for await (const chunk of req) rawChunks.push(chunk);
       const rawBody = Buffer.concat(rawChunks).toString('utf8');
@@ -333,27 +342,68 @@ export default async function handler(req, res) {
       }
 
       const paymentConfig = await loadPaymentConfig(db);
-      const signature = req.headers['x-signature'] || req.headers['x-ds-signature'] || '';
+      const timestamp = req.headers['x-cakto-timestamp'] || '';
+      const signature = req.headers['x-cakto-signature'] || '';
 
-      if (!verifyWebhookSignature(rawBody, signature, paymentConfig.webhookSecret)) {
-        return sendJson(res, 401, { error: 'Assinatura do webhook inválida.' });
+      if (!verifyCaktoWebhookSignature(rawBody, timestamp, signature, paymentConfig.webhookSecret)) {
+        return sendJson(res, 401, { error: 'Assinatura do webhook Cakto inválida.' });
       }
 
-      const event = JSON.parse(rawBody || '{}');
-      const userId = event.userId || String(event.external_reference || '').split(':')[0];
-      const approved = event.status === 'approved' || event.status === 'active' || event.type === 'subscription.activated';
+      let payload = {};
+      try {
+        payload = JSON.parse(rawBody || '{}');
+      } catch {
+        return sendJson(res, 400, { error: 'Payload JSON inválido.' });
+      }
 
-      if (userId) {
+      const parsed = parseCaktoWebhookPayload(payload);
+      const userId = await resolveUserIdFromWebhook(db, parsed);
+
+      const approvedEvents = new Set([
+        'purchase_approved',
+        'subscription_approved',
+        'subscription_renewed',
+        'subscription_activated',
+        'pix_paid'
+      ]);
+      const revokedEvents = new Set([
+        'refund',
+        'refunded',
+        'chargeback',
+        'subscription_canceled',
+        'subscription_cancelled',
+        'subscription_expired'
+      ]);
+
+      const isApproved = approvedEvents.has(parsed.event);
+      const isRevoked = revokedEvents.has(parsed.event);
+
+      if (userId && (isApproved || isRevoked)) {
+        const revokedStatus =
+          parsed.event === 'refund' || parsed.event === 'refunded'
+            ? 'refunded'
+            : parsed.event === 'chargeback'
+              ? 'chargeback'
+              : 'canceled';
+
         await updateUserSubscription(db, {
           userId,
-          plan: approved ? 'pro' : 'free',
-          status: approved ? 'active' : 'canceled',
-          provider: paymentConfig.provider,
-          externalId: event.id || ''
+          plan: isApproved ? 'pro' : 'free',
+          status: isApproved ? 'active' : revokedStatus,
+          provider: 'cakto',
+          externalId: parsed.subscription.id,
+          startDate: parsed.subscription.startDate,
+          nextBillingDate: parsed.subscription.nextBillingDate,
+          amount: parsed.subscription.amount,
+          customer: parsed.customer
         });
       }
 
-      return sendJson(res, 200, { received: true });
+      return sendJson(res, 200, {
+        received: true,
+        event: parsed.event,
+        processed: Boolean(userId && (isApproved || isRevoked))
+      });
     }
 
     // 7. Painel Administrativo (Protegido por requireAdmin)
@@ -394,7 +444,7 @@ export default async function handler(req, res) {
           firebaseAdmin: isFirebaseAdminConfigured(),
           aiConfigured: Boolean(aiCfg.endpoint && aiCfg.apiKey && aiCfg.modelId),
           mercadoLivreConfigured: Boolean(mlCfg.clientId && mlCfg.clientSecret),
-          paymentConfigured: Boolean(payCfg.secretKey)
+          paymentConfigured: Boolean(payCfg.webhookSecret || payCfg.checkoutUrl)
         }
       });
     }
@@ -501,7 +551,8 @@ export default async function handler(req, res) {
           maskedClientSecret: mlCfg.clientSecret ? maskSecret(mlCfg.clientSecret) : ''
         },
         payment: {
-          provider: payCfg.provider || 'mercadopago',
+          provider: payCfg.provider || 'cakto',
+          checkoutUrl: payCfg.checkoutUrl || CAKTO_DEFAULT_CHECKOUT_URL,
           appBaseUrl: payCfg.appBaseUrl || '',
           hasSecretKey: Boolean(payCfg.secretKey),
           maskedSecretKey: payCfg.secretKey ? maskSecret(payCfg.secretKey) : '',

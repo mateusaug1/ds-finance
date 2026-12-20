@@ -59,7 +59,7 @@ export async function renderAiPage(container, state, actions) {
                 <span class="card-subtitle" style="display:block;">Conectado aos seus dados autorizados no Firestore</span>
               </div>
             </div>
-            <span class="badge badge-neutral">${state.userProfile?.plan === 'pro' ? 'Plano Pro' : 'Plano Free'}</span>
+            <span class="badge badge-neutral">${(state.userProfile?.role === 'admin' || state.userProfile?.isAdmin || (state.userProfile?.plan === 'pro' && state.userProfile?.subscriptionStatus === 'active')) ? 'Plano Pro' : 'Plano Free'}</span>
           </div>
 
           <div class="ai-messages" id="ai-messages-box">

@@ -24,7 +24,7 @@ import {
 
 export function renderTransactionsPage(container, state, actions) {
   const { transactions, hideValues, userProfile } = state;
-  const isPro = userProfile?.plan === 'pro' || userProfile?.role === 'admin';
+  const isPro = userProfile?.role === 'admin' || userProfile?.isAdmin || (userProfile?.plan === 'pro' && userProfile?.subscriptionStatus === 'active');
 
   let searchQuery = '';
   let typeFilter = 'all';
