@@ -1,0 +1,21 @@
+# Configuração de Inteligência Artificial — DS AI
+
+A DS AI foi projetada para não depender de nenhum provedor ou modelo fixo. O administrador pode alternar provedores diretamente em **Painel Administrativo > Configurações de IA** sem alterar o código do frontend.
+
+## Campos Obrigatórios no Painel
+
+1. **Nome do modelo**: Nome amigável exibido internamente (ex.: `Meu modelo IA`).
+2. **Provedor**: Nome do provedor (ex.: `OpenAI`, `Anthropic`, `Groq`, `OpenRouter`, `Personalizado`).
+3. **Endpoint da API**: URL base ou completa da API.
+   - Para formato OpenAI: se a URL não terminar em `/chat/completions`, o backend acrescenta `/chat/completions` automaticamente.
+   - Para formato Anthropic: se a URL não terminar em `/messages`, o backend acrescenta `/messages` automaticamente.
+4. **API Key**: Chave secreta armazenada criptografada no Firestore (`system_settings/ai_config`) e **nunca** retornada ao frontend.
+5. **Identificador do modelo**: ID exato exigido pelo provedor (ex.: `gpt-4o-mini`, `claude-3-5-sonnet-20241022`, `llama-3.3-70b-versatile`).
+6. **Formato da API**:
+   - `openai`: envia `Authorization: Bearer <API_KEY>` e payload padrão `/chat/completions`.
+   - `anthropic`: envia `x-api-key: <API_KEY>`, `anthropic-version: 2023-06-01` e payload padrão `/messages`.
+7. **Parâmetros extras (JSON, opcional)**: Objeto JSON mesclado na requisição (ex.: `{"temperature": 0.4, "max_tokens": 1200}`). Também aceita `headers` customizados se o provedor exigir cabeçalhos adicionais.
+
+## Teste de Conexão
+
+Use o botão **Testar Conexão** no painel administrativo para validar endpoint, autenticação, formato e latência antes de salvar.

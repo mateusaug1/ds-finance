@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    function isCreatingOwnDoc() {
+      return isAuthenticated() && request.resource.data.userId == request.auth.uid;
+    }
+
+    function isUpdatingOwnDoc() {
+      return isDocOwner() && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Perfil do usuário: usuário cria/lê/edita seus dados, mas NÃO pode alterar role, plan ou subscriptionStatus
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && (!('role' in request.resource.data) || request.resource.data.role == 'user')
+        && (!('plan' in request.resource.data) || request.resource.data.plan == 'free');
+      allow update: if isOwner(userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.plan == resource.data.plan
+        && request.resource.data.subscriptionStatus == resource.data.subscriptionStatus;
+      allow delete: if false;
+    }
+
+    // Transações financeiras (receitas e despesas)
+    match /transactions/{transactionId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Categorias personalizadas do usuário
+    match /categories/{categoryId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Orçamentos e limites de gastos
+    match /budgets/{budgetId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Metas financeiras
+    match /goals/{goalId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Assinaturas: leitura apenas pelo dono; escrita exclusiva do Backend (Admin SDK)
+    match /subscriptions/{subscriptionId} {
+      allow read: if isDocOwner();
+      allow write: if false;
+    }
+
+    // Conversas da DS AI
+    match /ai_conversations/{conversationId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Mensagens da DS AI
+    match /ai_messages/{messageId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Favoritos do DS Shopping
+    match /shopping_favorites/{favoriteId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Histórico de pesquisas do DS Shopping
+    match /shopping_history/{historyId} {
+      allow read: if isDocOwner();
+      allow create: if isCreatingOwnDoc();
+      allow update: if isUpdatingOwnDoc();
+      allow delete: if isDocOwner();
+    }
+
+    // Configurações do sistema (chaves de IA, Mercado Livre, Pagamentos): acesso bloqueado no cliente
+    match /system_settings/{settingId} {
+      allow read, write: if false;
+    }
+  }
+}
